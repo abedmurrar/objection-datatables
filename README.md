@@ -90,17 +90,25 @@ The reply:
   "draw": 1,
   "recordsTotal": 120,
   "recordsFiltered": 120,
-  "data": [{ "title": "Heat", "genre": "crime", "year": 1995, "directorId": 2, "director": { "name": "Michael Mann" } }]
+  "data": [
+    {
+      "title": "Heat",
+      "genre": "crime",
+      "year": 1995,
+      "directorId": 2,
+      "director": { "name": "Michael Mann" }
+    }
+  ]
 }
 ```
 
 ## Options
 
-| Option      | Default  | What it does |
-| ----------- | -------- | ------------ |
+| Option      | Default  | What it does                                                                                                                                                                                      |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `columns`   | required | The columns of the table that a request can select, search and order by. A request for any other column is left out, so a column like `passwordHash` can't be read or searched through the table. |
-| `relations` | `{}`     | The relations that a request can load, each with the columns of the related table it can select: `{ director: ['name'], reviews: ['stars', 'text'] }`. |
-| `maxLength` | `100`    | The most rows of one page, also for `length: -1` (all rows) and for a `length` above it. `Infinity` lets `-1` load every row. |
+| `relations` | `{}`     | The relations that a request can load, each with the columns of the related table it can select: `{ director: ['name'], reviews: ['stars', 'text'] }`.                                            |
+| `maxLength` | `100`    | The most rows of one page, also for `length: -1` (all rows) and for a `length` above it. `Infinity` lets `-1` load every row.                                                                     |
 
 ## What a request can do
 
