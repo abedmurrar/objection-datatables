@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0 (Unreleased)
+## 3.1.0 (2026-12-22)
 
 - Paths of relations in the `relations` option, like `'director.agency': ['name']`: a request for `director.agency.name` loads the director with only the keys, and its agency with its name.
 - The columns of relations are searched, through `EXISTS`, so a row with many matching related rows comes once and the counts stay right. This covers the global search, the search of each column, and the fixed and multi-column searches.
