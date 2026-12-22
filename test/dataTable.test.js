@@ -57,14 +57,21 @@ for (const database of databases()) {
     before(async () => {
       knex = await connect(database);
 
-      for (const table of ['movies_actors', 'reviews', 'movies', 'people']) {
+      for (const table of ['movies_actors', 'reviews', 'movies', 'people', 'agencies']) {
         await knex.schema.dropTableIfExists(table);
       }
+
+      await knex.schema.createTable('agencies', (table) => {
+        table.increments('id');
+        table.string('name');
+        table.string('phone');
+      });
 
       await knex.schema.createTable('people', (table) => {
         table.increments('id');
         table.string('name');
         table.string('email');
+        table.integer('agencyId').unsigned().references('agencies.id');
       });
 
       await knex.schema.createTable('movies', (table) => {
@@ -89,9 +96,14 @@ for (const database of databases()) {
         table.integer('personId').unsigned().references('people.id');
       });
 
+      await knex('agencies').insert([
+        { name: 'Zenith Artists', phone: '555-0001' },
+        { name: 'Apex Talent', phone: '555-0002' },
+      ]);
+
       await knex('people').insert([
-        { name: 'Kathryn Bigelow', email: 'kb@example.com' },
-        { name: 'Michael Mann', email: 'mm@example.com' },
+        { name: 'Kathryn Bigelow', email: 'kb@example.com', agencyId: 1 },
+        { name: 'Michael Mann', email: 'mm@example.com', agencyId: 2 },
         { name: 'Sigourney Weaver', email: 'sw@example.com' },
         { name: 'Al Pacino', email: 'ap@example.com' },
         { name: 'Robert De Niro', email: 'rd@example.com' },
@@ -121,8 +133,20 @@ for (const database of databases()) {
         { movieId: 4, personId: 3 },
       ]);
 
+      class Agency extends Model {
+        static tableName = 'agencies';
+      }
+
       Person = class Person extends Model {
         static tableName = 'people';
+
+        static relationMappings = {
+          agency: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Agency,
+            join: { from: 'people.agencyId', to: 'agencies.id' },
+          },
+        };
       };
 
       class Review extends Model {
@@ -132,7 +156,12 @@ for (const database of databases()) {
       Movie = class Movie extends (
         dataTable({
           columns: ['id', 'title', 'genre', 'year'],
-          relations: { director: ['name'], reviews: ['stars', 'text'], actors: ['name'] },
+          relations: {
+            director: ['name'],
+            'director.agency': ['name'],
+            reviews: ['stars', 'text'],
+            actors: ['name'],
+          },
           maxLength: 5,
         })(Model)
       ) {
@@ -308,10 +337,10 @@ for (const database of databases()) {
         assert.deepEqual(titles(response), ['The Hurt Locker', 'Collateral', 'ÉCLAIR', 'Under_score']);
       });
 
-      it('leaves out columns that are not orderable, relations and unknown indexes', async () => {
+      it('leaves out columns that are not orderable, relations of many rows and unknown indexes', async () => {
         const response = await Movie.query().dataTable(
           request({
-            columns: [{ data: 'title', orderable: false }, 'director.name', 'id'],
+            columns: [{ data: 'title', orderable: false }, 'reviews[, ].stars', 'id'],
             order: [
               [0, 'desc'],
               [1, 'desc'],
@@ -508,6 +537,133 @@ for (const database of databases()) {
         );
 
         assert.deepEqual(Object.keys(response.data[0]), ['id']);
+      });
+    });
+
+    describe('relations in depth', () => {
+      it('loads a path of relations with only the requested columns and the keys', async () => {
+        const response = await Movie.query().dataTable(
+          request({ columns: ['id', 'director.agency.name'], order: [[0, 'asc']], length: 1 }),
+        );
+        const { director } = response.data[0];
+
+        assert.deepEqual(director.agency.toJSON(), { name: 'Apex Talent' });
+        assert.equal(director.name, undefined);
+        assert.equal(director.email, undefined);
+      });
+
+      it('loads both levels when both are requested', async () => {
+        const response = await Movie.query().dataTable(
+          request({
+            columns: ['id', 'director.name', 'director.agency.name'],
+            order: [[0, 'asc']],
+            length: 1,
+          }),
+        );
+
+        assert.equal(response.data[0].director.name, 'Michael Mann');
+        assert.equal(response.data[0].director.agency.name, 'Apex Talent');
+      });
+
+      it('searches the columns of a relation', async () => {
+        const response = await Movie.query().dataTable(
+          request({ columns: ['id', 'title', 'director.name'], order: [[0, 'asc']], search: 'mann' }),
+        );
+
+        assert.deepEqual(titles(response), ['Heat', 'Thief', 'Collateral', 'ÉCLAIR']);
+        assert.equal(response.recordsFiltered, 4);
+        assert.equal(response.recordsTotal, 9);
+      });
+
+      it('gives a row once when many of its related rows match', async () => {
+        const response = await Movie.query().dataTable(
+          request({ columns: [{ data: 'title', searchable: false }, 'reviews[, ].text'], search: 'g' }),
+        );
+
+        assert.deepEqual(titles(response), ['Heat']);
+        assert.equal(response.recordsFiltered, 1);
+      });
+
+      it('searches many-to-many relations and paths of relations', async () => {
+        const actors = await Movie.query().dataTable(
+          request({ columns: ['title', 'actors[, ].name'], search: 'pacino' }),
+        );
+        assert.deepEqual(titles(actors), ['Heat']);
+
+        const agencies = await Movie.query().dataTable(
+          request({
+            columns: ['id', 'title', 'director.agency.name'],
+            order: [[0, 'asc']],
+            search: 'zenith',
+          }),
+        );
+        assert.deepEqual(titles(agencies), [
+          'Point Break',
+          'Strange Days',
+          'The Hurt Locker',
+          '100% Pure',
+          'Under_score',
+        ]);
+      });
+
+      it('applies the search of a relation column', async () => {
+        const response = await Movie.query().dataTable(
+          request({
+            columns: ['id', 'title', { data: 'director.name', search: 'bigelow' }],
+            order: [[0, 'asc']],
+            length: 2,
+          }),
+        );
+
+        assert.deepEqual(titles(response), ['Point Break', 'Strange Days']);
+        assert.equal(response.recordsFiltered, 5);
+      });
+
+      it("doesn't search a relation column outside the relations option", async () => {
+        const response = await Movie.query().dataTable(
+          request({ columns: ['director.email'], search: 'kb@example' }),
+        );
+        assert.equal(response.recordsFiltered, 0);
+      });
+
+      it('orders by a column of a relation of one row, also down a path', async () => {
+        const byDirector = await Movie.query().dataTable(
+          request({ columns: ['title', 'director.name'], order: [[1, 'desc']], length: 4 }),
+        );
+        assert.deepEqual(titles(byDirector), ['Heat', 'Thief', 'Collateral', 'ÉCLAIR']);
+
+        const byAgency = await Movie.query().dataTable(
+          request({ columns: ['title', 'director.agency.name'], order: [[1, 'asc']], length: 4 }),
+        );
+        assert.deepEqual(titles(byAgency), ['Heat', 'Thief', 'Collateral', 'ÉCLAIR']);
+      });
+
+      it('leaves out the relations that allowGraph() of the query leaves out', async () => {
+        const response = await Movie.query()
+          .allowGraph('director')
+          .dataTable(
+            request({
+              columns: ['id', 'director.name', 'director.agency.name', 'reviews', 'actors[, ].name'],
+              order: [[0, 'asc']],
+              length: 1,
+            }),
+          );
+
+        assert.deepEqual(Object.keys(response.data[0]).sort(), ['director', 'directorId', 'id']);
+        assert.deepEqual(response.data[0].director.toJSON(), { name: 'Michael Mann' });
+
+        const search = await Movie.query()
+          .allowGraph('director')
+          .dataTable(request({ columns: ['title', 'actors[, ].name'], search: 'pacino' }));
+        assert.equal(search.recordsFiltered, 0);
+      });
+
+      it('checks the paths of the relations option', () => {
+        assert.throws(
+          () => dataTable({ columns: ['id'], relations: { 'director..agency': ['name'] } }),
+          TypeError,
+        );
+        assert.throws(() => dataTable({ columns: ['id'], relations: { 'actors[0]': ['name'] } }), TypeError);
       });
     });
 

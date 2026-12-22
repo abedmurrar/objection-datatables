@@ -38,8 +38,9 @@ declare namespace dataTable {
      */
     columns: readonly string[];
     /**
-     * The relations that a request can load, each with the columns of the
-     * related table that it can select, like `{ director: ['name'] }`.
+     * The relations that a request can load, search and order by, each with
+     * the columns of the related table that it can read. A key can be a path
+     * of relations: `{ director: ['name'], 'director.agency': ['name'] }`.
      */
     relations?: Readonly<Record<string, readonly string[]>>;
     /**
