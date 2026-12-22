@@ -1,45 +1,53 @@
 {
-    "name": "objection-datatables",
-    "version": "2.1.0",
-    "description": "connecting objection.js with jquery datatables",
-    "main": "index.js",
-    "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1"
-    },
-    "typings": "index.d.ts",
-    "keywords": [
-        "objection",
-        "objection.js",
-        "datatables",
-        "datatables"
-    ],
-    "author": {
-        "name": "Abed Murrar",
-        "email": "abedmurrar15@gmail.com",
-        "url": "https://amurrar.me"
-    },
-    "license": "MIT",
-    "repository": {
-        "type": "git",
-        "url": "https://github.com/abedmurrar/objection-datatables.git"
-    },
-    "engines": {
-        "node": ">=6"
-    },
-    "peerDependencies": {
-        "objection": "^2.2.x"
-    },
-    "devDependencies": {
-        "eslint": "^7.10.0",
-        "eslint-config-prettier": "^6.12.0",
-        "eslint-config-standard": "^14.1.1",
-        "eslint-plugin-array-func": "^3.1.7",
-        "eslint-plugin-import": "^2.22.1",
-        "eslint-plugin-node": "^11.1.0",
-        "eslint-plugin-prettier": "^3.1.4",
-        "eslint-plugin-promise": "^4.2.1",
-        "eslint-plugin-security": "^1.4.0",
-        "eslint-plugin-standard": "^4.0.1",
-        "prettier": "^2.1.2"
-    }
+  "name": "objection-datatables",
+  "version": "3.0.0",
+  "description": "Server-side processing for DataTables with @abedmurrar/objection: paging, ordering, search and relations from one request",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test --test-concurrency=1 'test/*.test.js'",
+    "test:types": "tsc -p . && attw --pack .",
+    "lint": "biome ci"
+  },
+  "keywords": [
+    "objection",
+    "@abedmurrar/objection",
+    "datatables",
+    "server-side",
+    "knex"
+  ],
+  "author": {
+    "name": "Abed Murrar",
+    "url": "https://amurrar.me"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abedmurrar/objection-datatables.git"
+  },
+  "homepage": "https://github.com/abedmurrar/objection-datatables#readme",
+  "bugs": "https://github.com/abedmurrar/objection-datatables/issues",
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "objection": ">=5.2.1"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@biomejs/biome": "^2.6.11",
+    "knex": "^3.3.0",
+    "mysql2": "^3.24.6",
+    "objection": "npm:@abedmurrar/objection@^5.2.1",
+    "pg": "^8.23.1",
+    "sqlite3": "^6.0.1",
+    "typescript": "^7.0.2"
+  }
 }

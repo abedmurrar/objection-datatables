@@ -1,0 +1,36 @@
+# The databases of the tests. `docker compose up -d --wait`, then
+# `DATABASES=sqlite,mysql,mariadb,postgres npm test`.
+services:
+  mysql:
+    image: "mysql:8.4"
+    ports:
+      - "3316:3306"
+    environment:
+      - "MYSQL_ALLOW_EMPTY_PASSWORD=yes"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  mariadb:
+    image: "mariadb:11.4"
+    ports:
+      - "3317:3306"
+    environment:
+      - "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  postgres:
+    image: "postgres:19"
+    ports:
+      - "5442:5432"
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
