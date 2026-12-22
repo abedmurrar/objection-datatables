@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (Unreleased)
+## 3.0.0 (2026-12-22)
 
 For [@abedmurrar/objection](https://github.com/abedmurrar/objection.js) 5.2.1 or later, installed as `objection`, and Node.js 22 or later. Tested on MySQL, MariaDB, PostgreSQL and SQLite, with the requests of DataTables 3.1.
 
