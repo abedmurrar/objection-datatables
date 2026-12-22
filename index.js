@@ -30,16 +30,18 @@ function dataTable(options) {
   return (ModelClass) => {
     class DataTableQueryBuilder extends ModelClass.QueryBuilder {
       dataTable(params) {
-        const request = parseRequest(params, config);
-        const relations = requestedRelations(request, config);
+        const allowed = this.allowedGraphExpression();
+        const isAllowed = (path) => allowed === null || allowed.isSubExpression(path);
+        const request = parseRequest(params, config, isAllowed);
+        const relations = relationsToLoad(request, config, this.modelClass());
 
         this._dataTable = { request, relations };
         this._dataTableSearch = true;
 
-        for (const [name, columns] of relations) {
-          this.withGraphFetched(name).modifyGraph(name, (builder) => {
+        for (const [path, columns] of relations) {
+          this.withGraphFetched(path).modifyGraph(path, (builder) => {
             const table = builder.tableRefFor(builder.modelClass());
-            builder.select(columns.map((column) => `${table}.${column}`));
+            builder.select([...columns].map((column) => `${table}.${column}`));
           });
         }
 
@@ -76,9 +78,13 @@ function checkOptions(options) {
     throw new TypeError(`${NAME}: the relations option must map relation names to column names`);
   }
 
-  for (const [name, relationColumns] of Object.entries(relations)) {
+  for (const [path, relationColumns] of Object.entries(relations)) {
+    if (!/^[^.[\]]+(\.[^.[\]]+)*$/.test(path)) {
+      throw new TypeError(`${NAME}: ${path} isn't a relation or a path of relations like director.agency`);
+    }
+
     if (!isNameList(relationColumns) || relationColumns.length === 0) {
-      throw new TypeError(`${NAME}: the relation ${name} needs a list of column names`);
+      throw new TypeError(`${NAME}: the relation ${path} needs a list of column names`);
     }
   }
 
@@ -99,13 +105,17 @@ function isNameList(value) {
 
 // The request
 
-function parseRequest(params, config) {
+function parseRequest(params, config, isAllowed) {
   const raw = unflatten(params);
-  const columns = indexedList(raw.columns, MAX_COLUMNS).map((column) => parseColumn(column, config));
+  const columns = indexedList(raw.columns, MAX_COLUMNS).map((column) =>
+    parseColumn(column, config, isAllowed),
+  );
   const search = isObject(raw.search) ? raw.search : {};
   const filters = [];
 
-  const searchable = columns.flatMap((column, i) => (column.table !== null && column.searchable ? [i] : []));
+  // The columns that a search can look in: those of the table and of relations.
+  const hasColumn = (column) => column?.ref != null && column.ref.column !== null;
+  const searchable = columns.flatMap((column, i) => (hasColumn(column) && column.searchable ? [i] : []));
 
   addFilter(filters, searchable, text(search.value));
 
@@ -116,14 +126,14 @@ function parseRequest(params, config) {
   for (const group of [...list(search.groups), ...list(search.groupsFixed)]) {
     if (isObject(group)) {
       const indexes = list(group.columns).map(integer);
-      const groupColumns = indexes.filter((i) => columns[i]?.table != null);
+      const groupColumns = indexes.filter((i) => hasColumn(columns[i]));
       const term = group.name === undefined ? text(group.term) : fixedTerm(group);
       addFilter(filters, groupColumns, term);
     }
   }
 
   columns.forEach((column, i) => {
-    if (column.table !== null) {
+    if (hasColumn(column)) {
       addFilter(filters, [i], column.search);
 
       for (const term of column.fixed) {
@@ -135,11 +145,11 @@ function parseRequest(params, config) {
   const order = indexedList(raw.order, MAX_ORDER).flatMap((item) => {
     const column = isObject(item) ? columns[integer(item.column)] : undefined;
 
-    if (column === undefined || column.table === null || !column.orderable) {
+    if (!hasColumn(column) || !column.orderable) {
       return [];
     }
 
-    return [{ column: column.table, dir: text(item.dir).toLowerCase() === 'desc' ? 'desc' : 'asc' }];
+    return [{ ref: column.ref, dir: text(item.dir).toLowerCase() === 'desc' ? 'desc' : 'asc' }];
   });
 
   const start = Math.max(integer(raw.start) ?? 0, 0);
@@ -156,19 +166,21 @@ function parseRequest(params, config) {
     columns,
     order,
     filters: filters.slice(0, MAX_TERMS).map((filter) => ({
-      columns: [...new Set(filter.columns.map((i) => columns[i].table))],
+      refs: uniqueRefs(filter.columns.map((i) => columns[i].ref)),
       words: filter.words,
     })),
   };
 }
 
-function parseColumn(column, config) {
+// A column of the request refers to a column of the table, `{ path: '', column }`,
+// to a column of a relation, `{ path: 'director.agency', column: 'name' }`, or
+// to a whole relation, `{ path: 'director', column: null }`. Anything else, and
+// anything outside the options or the query's allowGraph(), refers to nothing.
+function parseColumn(column, config, isAllowed) {
   const data = isObject(column) ? text(column.data) : '';
   const search = isObject(column) && isObject(column.search) ? column.search : {};
   const parsed = {
-    table: null,
-    relation: null,
-    relationColumn: null,
+    ref: null,
     searchable: isObject(column) ? flag(column.searchable) : false,
     orderable: isObject(column) ? flag(column.orderable) : false,
     search: text(search.value),
@@ -176,43 +188,96 @@ function parseColumn(column, config) {
   };
 
   if (config.columns.has(data)) {
-    parsed.table = data;
+    parsed.ref = { path: '', column: data };
     return parsed;
   }
 
-  // A relation, like `owner`, or a column of one, like `owner.name` or
-  // `actors[, ].name`, in the syntax of `columns.data`.
-  const match = /^([^.[\]]+)(?:\[[^\]]*\])?(?:\.([^.[\]]+))?$/.exec(data);
-  const relationColumns = match ? config.relations.get(match[1]) : undefined;
+  // The syntax of `columns.data`: `director.name`, `director.agency.name`, or
+  // `actors[, ].name`, whose brackets join the names of a list for display.
+  const segments = data.replace(/\[[^\]]*\]/g, '').split('.');
 
-  if (relationColumns && (match[2] === undefined || relationColumns.has(match[2]))) {
-    parsed.relation = match[1];
-    parsed.relationColumn = match[2] ?? null;
+  if (segments.some((segment) => segment === '')) {
+    return parsed;
+  }
+
+  const wholePath = segments.join('.');
+  const path = segments.slice(0, -1).join('.');
+  const name = segments[segments.length - 1];
+
+  if (config.relations.has(wholePath) && isAllowed(wholePath)) {
+    parsed.ref = { path: wholePath, column: null };
+  } else if (config.relations.get(path)?.has(name) && isAllowed(path)) {
+    parsed.ref = { path, column: name };
   }
 
   return parsed;
 }
 
-function requestedRelations(request, config) {
+function uniqueRefs(refs) {
+  const unique = new Map();
+
+  for (const ref of refs) {
+    unique.set(`${ref.path}\0${ref.column}`, ref);
+  }
+
+  return [...unique.values()];
+}
+
+// The relations to load, each path with its columns: the requested ones, and
+// the keys that load the relations below it. A relation above a requested one,
+// like `director` for `director.agency.name`, gets only those keys.
+function relationsToLoad(request, config, modelClass) {
   const relations = new Map();
+  const columnsOf = (path) => {
+    if (!relations.has(path)) {
+      relations.set(path, new Set());
+    }
 
-  for (const column of request.columns) {
-    if (column.relation !== null) {
-      const columns = relations.get(column.relation) ?? new Set();
+    return relations.get(path);
+  };
 
-      if (column.relationColumn === null) {
-        for (const name of config.relations.get(column.relation)) {
-          columns.add(name);
-        }
-      } else {
-        columns.add(column.relationColumn);
+  for (const { ref } of request.columns) {
+    if (ref === null || ref.path === '') {
+      continue;
+    }
+
+    const columns = columnsOf(ref.path);
+
+    if (ref.column === null) {
+      for (const column of config.relations.get(ref.path)) {
+        columns.add(column);
       }
-
-      relations.set(column.relation, columns);
+    } else {
+      columns.add(ref.column);
     }
   }
 
-  return [...relations].map(([name, columns]) => [name, [...columns]]);
+  for (const path of [...relations.keys()]) {
+    const segments = path.split('.');
+
+    for (let i = 1; i < segments.length; i++) {
+      const parent = segments.slice(0, i).join('.');
+      const relation = relationAt(modelClass, segments.slice(0, i + 1));
+
+      for (const column of relation.ownerProp.cols) {
+        columnsOf(parent).add(column);
+      }
+    }
+  }
+
+  return relations;
+}
+
+// The relation at the end of a path of relation names.
+function relationAt(modelClass, segments) {
+  let relation = null;
+
+  for (const name of segments) {
+    relation = modelClass.getRelation(name);
+    modelClass = relation.relatedModelClass;
+  }
+
+  return relation;
 }
 
 function addFilter(filters, columns, term) {
@@ -254,15 +319,17 @@ function buildDataTableQuery(builder) {
   const select = new Set();
 
   for (const column of request.columns) {
-    if (column.table !== null) {
-      select.add(column.table);
+    if (column.ref?.path === '') {
+      select.add(column.ref.column);
     }
   }
 
   // The keys that load the relations.
-  for (const [name] of relations) {
-    for (const column of modelClass.getRelation(name).ownerProp.cols) {
-      select.add(column);
+  for (const path of relations.keys()) {
+    if (!path.includes('.')) {
+      for (const column of modelClass.getRelation(path).ownerProp.cols) {
+        select.add(column);
+      }
     }
   }
 
@@ -275,40 +342,92 @@ function buildDataTableQuery(builder) {
   builder.select([...select].map(ref));
 
   if (builder._dataTableSearch) {
-    const like = isPostgres(builder) ? 'cast(?? as text) ilike ?' : '?? like ?';
+    const like = `${isPostgres(builder) ? 'cast(?? as text) ilike ?' : '?? like ?'} escape '!'`;
 
     for (const filter of request.filters) {
       for (const word of filter.words) {
         const pattern = `%${word.replace(/[!%_]/g, '!$&')}%`;
 
-        if (filter.columns.length === 0) {
+        if (filter.refs.length === 0) {
           builder.whereRaw('1 = 0');
-        } else {
-          builder.where((group) => {
-            for (const column of filter.columns) {
-              group.orWhereRaw(`${like} escape '!'`, [ref(column), pattern]);
-            }
-          });
+          continue;
         }
+
+        builder.where((group) => {
+          for (const { path, column } of filter.refs) {
+            if (path === '') {
+              group.orWhereRaw(like, [ref(column), pattern]);
+            } else {
+              // A row matches when one of its related rows does: EXISTS, so
+              // that many related rows don't repeat the row.
+              const related = relatedSubquery(modelClass, path);
+              group.orWhereExists(related.query.whereRaw(like, [`${related.table}.${column}`, pattern]));
+            }
+          }
+        });
       }
     }
   }
 
   const ordered = new Set();
 
-  for (const { column, dir } of request.order) {
-    if (!ordered.has(column)) {
-      ordered.add(column);
-      builder.orderBy(ref(column), dir);
+  for (const { ref: column, dir } of request.order) {
+    const key = `${column.path}\0${column.column}`;
+
+    if (ordered.has(key)) {
+      continue;
+    }
+
+    if (column.path === '') {
+      ordered.add(key);
+      builder.orderBy(ref(column.column), dir);
+    } else if (isToOne(modelClass, column.path)) {
+      // The value of the one related row, like the name of the director.
+      const related = relatedSubquery(modelClass, column.path);
+      ordered.add(key);
+      builder.orderByRaw(`(?) ${dir}`, [related.query.select(`${related.table}.${column.column}`)]);
     }
   }
 
   // The same order on every page, also for rows with equal values.
   for (const column of modelClass.getIdColumnArray()) {
-    if (!ordered.has(column)) {
+    if (!ordered.has(`\0${column}`)) {
       builder.orderBy(ref(column), 'asc');
     }
   }
+}
+
+// A subquery of the rows at a path of relations that belong to the row of the
+// outer query, and the name of the table of the last relation in it.
+function relatedSubquery(modelClass, path) {
+  const [first, ...rest] = path.split('.');
+  const query = modelClass.relatedQuery(first);
+
+  // As a subquery, relatedQuery() names its table after the relation, like
+  // `people as director`, and joinRelated() names the table of `agency.city`
+  // `agency:city`.
+  if (rest.length === 0) {
+    return { query, table: first };
+  }
+
+  query.joinRelated(rest.join('.'));
+  return { query, table: rest.join(':') };
+}
+
+// Whether each relation of the path gives one row at most, so that its column
+// can order the rows.
+function isToOne(modelClass, path) {
+  for (const name of path.split('.')) {
+    const relation = modelClass.getRelation(name);
+
+    if (!relation.isOneToOne()) {
+      return false;
+    }
+
+    modelClass = relation.relatedModelClass;
+  }
+
+  return true;
 }
 
 function isPostgres(builder) {

@@ -104,19 +104,20 @@ The reply:
 
 ## Options
 
-| Option      | Default  | What it does                                                                                                                                                                                      |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `columns`   | required | The columns of the table that a request can select, search and order by. A request for any other column is left out, so a column like `passwordHash` can't be read or searched through the table. |
-| `relations` | `{}`     | The relations that a request can load, each with the columns of the related table it can select: `{ director: ['name'], reviews: ['stars', 'text'] }`.                                            |
-| `maxLength` | `100`    | The most rows of one page, also for `length: -1` (all rows) and for a `length` above it. `Infinity` lets `-1` load every row.                                                                     |
+| Option      | Default  | What it does                                                                                                                                                                                                                                    |
+| ----------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `columns`   | required | The columns of the table that a request can select, search and order by. A request for any other column is left out, so a column like `passwordHash` can't be read or searched through the table.                                               |
+| `relations` | `{}`     | The relations that a request can load, search and order by, each with the columns of the related table it can read: `{ director: ['name'], reviews: ['stars', 'text'] }`. A key can be a path of relations, like `'director.agency': ['name']`. |
+| `maxLength` | `100`    | The most rows of one page, also for `length: -1` (all rows) and for a `length` above it. `Infinity` lets `-1` load every row.                                                                                                                   |
 
 ## What a request can do
 
 - **Columns.** The query selects the requested columns of `columns`, plus the keys that load the requested relations.
-- **Relations.** A column like `director.name`, or `actors[, ].name` for a list, loads the relation with only the requested columns of `relations`. A column that is only the relation, like `director`, loads all of the columns that `relations` lists for it.
+- **Relations.** A column like `director.name`, or `actors[, ].name` for a list, loads the relation with only the requested columns of `relations`. A column that is only the relation, like `director`, loads all of the columns that `relations` lists for it. A path loads each relation on the way: `director.agency.name` loads the director with only the keys, and its agency with its name.
+- **`allowGraph()`.** A query's own [`allowGraph()`](https://abedmurrar.github.io/objection.js/api/query-builder/eager-methods.html#allowgraph) narrows `relations` for one route: `Movie.query().allowGraph('director').dataTable(req.query)` leaves out a request for `reviews`, like a column outside `columns`, instead of throwing. Call it before `dataTable()`.
 - **Paging.** `start` and `length`. `length` is capped at `maxLength`.
-- **Ordering.** Any number of the orderable columns of the table, then the id, so that rows with equal values keep their order from one page to the next. A relation's column can't order the rows.
-- **Search.** The search of DataTables: each word must be in one of the searchable columns, and a `"quoted phrase"` counts as one word. The search ignores case (on SQLite, for the letters A to Z only) and takes `%` and `_` as text. On PostgreSQL every column is searched as text, so numbers match too.
+- **Ordering.** Any number of the orderable columns, then the id, so that rows with equal values keep their order from one page to the next. A column of a relation of one row, like `director.name` or `director.agency.name`, orders the rows too, through a subquery. A relation of many rows, like `actors[, ].name`, can't order them: a movie has many actors.
+- **Search.** The search of DataTables: each word must be in one of the searchable columns, and a `"quoted phrase"` counts as one word. The columns of relations are searched too, through `EXISTS`, so a movie with two matching reviews comes once and the counts stay right. The search ignores case (on SQLite, for the letters A to Z only) and takes `%` and `_` as text. On PostgreSQL every column is searched as text, so numbers match too.
   - The search of a column, `columns[i][search][value]`, filters that column.
   - The fixed searches of DataTables 3 (`search.fixed()` and `column().search.fixed()`) and its multi-column searches filter the rows too. A fixed search with a function only runs in the browser, so the server leaves it out.
   - A regular expression is searched as text: DataTables leaves regular expressions to the server, and this one doesn't run them.

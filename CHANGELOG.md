@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 (Unreleased)
+
+- Paths of relations in the `relations` option, like `'director.agency': ['name']`: a request for `director.agency.name` loads the director with only the keys, and its agency with its name.
+- The columns of relations are searched, through `EXISTS`, so a row with many matching related rows comes once and the counts stay right. This covers the global search, the search of each column, and the fixed and multi-column searches.
+- A column of a relation of one row, like `director.name` or `director.agency.name`, orders the rows, through a subquery.
+- A query's `allowGraph()` narrows the `relations` option: a request for a relation outside it is left out instead of throwing.
+
 ## 3.0.0 (2026-12-22)
 
 For [@abedmurrar/objection](https://github.com/abedmurrar/objection.js) 5.2.1 or later, installed as `objection`, and Node.js 22 or later. Tested on MySQL, MariaDB, PostgreSQL and SQLite, with the requests of DataTables 3.1.

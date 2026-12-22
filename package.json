@@ -1,6 +1,6 @@
 {
   "name": "objection-datatables",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Server-side processing for DataTables with @abedmurrar/objection: paging, ordering, search and relations from one request",
   "main": "index.js",
   "types": "index.d.ts",
