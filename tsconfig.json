@@ -1,0 +1,13 @@
+{
+  // Checks the typings with test/types.ts.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2022",
+    "skipLibCheck": false,
+    "paths": { "objection-datatables": ["./index.d.ts"] }
+  },
+  "include": ["index.d.ts", "test/**/*.ts"]
+}
